@@ -8,7 +8,7 @@ interface AuthValue {
   permissions: string[];
   isLoading: boolean;
   can: (permission: string) => boolean;
-  login: (email: string, password: string) => Promise<Me>;
+  login: (email: string, password: string,  portal: "admin" | "staff") => Promise<Me>;
   logout: () => Promise<void>;
   changePassword: (current: string, next: string) => Promise<Me>;
 }
@@ -29,9 +29,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => { setAuthExpiredHandler(() => { qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" }); qc.setQueryData(ME_KEY, null); }); }, [qc]);
 
   const loginM = useMutation({
-    mutationFn: (v: { email: string; password: string }) => api<Me>("/auth/login", { method: "POST", body: v }),
-    onSuccess: (data) => { qc.clear(); qc.setQueryData(ME_KEY, data); },
-  });
+  mutationFn: (v: {
+    email: string;
+    password: string;
+    portal: "admin" | "staff";
+  }) =>
+    api<Me>("/auth/login", {
+      method: "POST",
+      body: v,
+    }),
+
+  onSuccess: (data) => {
+    qc.clear();
+    qc.setQueryData(ME_KEY, data);
+  },
+});
   const changeM = useMutation({
     mutationFn: (v: { current_password: string; new_password: string }) => api<Me>("/auth/change-password", { method: "POST", body: v }),
     onSuccess: (data) => qc.setQueryData(ME_KEY, data),
@@ -46,7 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {
       user: me.data?.user ?? null, permissions, isLoading: me.isLoading,
       can: (p) => permissions.includes(p),
-      login: (email, password) => loginM.mutateAsync({ email, password }),
+      login: (email, password, portal) =>
+      loginM.mutateAsync({ email, password, portal }),
       logout,
       changePassword: (current_password, new_password) => changeM.mutateAsync({ current_password, new_password }),
     };

@@ -6,6 +6,7 @@ from app.models.User import User
 from app.repositories import refresh_token_repository as tokens, user_repository as users
 from app.services import audit_service
 from config import setting
+from app.models import Role
 
 
 def _now() -> datetime:
@@ -20,35 +21,90 @@ async def _issue_tokens(db: AsyncSession, user: User) -> tuple[str, str, str]:
     return access, refresh, security.new_opaque_token()  # access, refresh, csrf
 
 
-async def login(db: AsyncSession, email: str, password: str, request_id: str | None):
+
+async def login(
+    db: AsyncSession,
+    email: str,
+    password: str,
+    request_id: str | None,
+    portal: str,
+):
     user = await users.get_by_email(db, email)
+
     if user is None:
         security.burn_password_check(password)
         raise AppError(401, "invalid_credentials", "Incorrect email or password")
 
     now = _now()
+
     if user.locked_until and user.locked_until > now:
-        raise AppError(429, "account_locked", "Too many failed attempts. Try again later.")
+        raise AppError(
+            429,
+            "account_locked",
+            "Too many failed attempts. Try again later.",
+        )
 
     if not security.verify_password(user.password_hash, password):
         user.failed_login_count += 1
+
         if user.failed_login_count >= setting.LOGIN_MAX_ATTEMPTS:
-            user.locked_until = now + timedelta(minutes=setting.LOGIN_LOCKOUT_MINUTES)
+            user.locked_until = now + timedelta(
+                minutes=setting.LOGIN_LOCKOUT_MINUTES
+            )
             user.failed_login_count = 0
-        audit_service.record(db, actor=user, action="auth.login_failed", entity_type="user",
-                             entity_id=str(user.id), request_id=request_id)
-        await db.commit()  # persist the counter even though we reject
+
+        audit_service.record(
+            db,
+            actor=user,
+            action="auth.login_failed",
+            entity_type="user",
+            entity_id=str(user.id),
+            request_id=request_id,
+        )
+
+        await db.commit()
+
         raise AppError(401, "invalid_credentials", "Incorrect email or password")
 
     if not user.is_active:
-        raise AppError(403, "account_deactivated", "This account has been deactivated")
+        raise AppError(
+            403,
+            "account_deactivated",
+            "This account has been deactivated",
+        )
 
-    user.failed_login_count, user.locked_until, user.last_login_at = 0, None, now
+    # Enforce portal restrictions after verifying credentials.
+    if portal == "admin" and user.role != Role.admin:
+        raise AppError(
+            403,
+            "portal_access_denied",
+            "Admin portal access required",
+        )
+
+    elif portal == "staff" and user.role == Role.admin:
+        raise AppError(
+            403,
+            "portal_access_denied",
+            "Please use the Admin login portal",
+        )
+
+    user.failed_login_count = 0
+    user.locked_until = None
+    user.last_login_at = now
+
     if security.needs_rehash(user.password_hash):
         user.password_hash = security.hash_password(password)
+
     access, refresh, csrf = await _issue_tokens(db, user)
-    audit_service.record(db, actor=user, action="auth.login", entity_type="user",
-                         entity_id=str(user.id), request_id=request_id)
+
+    audit_service.record(
+        db,
+        actor=user,
+        action="auth.login",
+        entity_type="user",
+        entity_id=str(user.id),
+        request_id=request_id,
+    )
     await db.commit()
     return user, access, refresh, csrf
 

@@ -1,3 +1,4 @@
+
 import { lazy, Suspense } from "react";
 import { createBrowserRouter } from "react-router-dom";
 import PublicLayout from "@/component/layout/PublicLayout";
@@ -11,20 +12,59 @@ const DashboardPage = lazy(() => import("@/features/dashboard/DashboardPage"));
 const UsersPage = lazy(() => import("@/features/users/UsersPage"));
 const ChangePasswordPage = lazy(() => import("@/features/auth/ChangePasswordPage"));
 
-const lazyEl = (el: React.ReactNode) => <Suspense fallback={<Spinner />}>{el}</Suspense>;
+const lazyEl = (el: React.ReactNode) => (
+  <Suspense fallback={<Spinner />}>{el}</Suspense>
+);
 
 export const routes = [
-  { element: <PublicLayout />, children: [
-    { path: "/", element: lazyEl(<HomePage />) },
-    { path: "/login", element: lazyEl(<LoginPage />) },
-  ] },
-  { path: "/app", element: <ProtectedRoute />, children: [
-    { element: <DashboardLayout />, children: [
-      { index: true, element: lazyEl(<DashboardPage />) },
-      { path: "users", element: lazyEl(<RequirePermission permission="users:manage"><UsersPage /></RequirePermission>) },
-      { path: "change-password", element: lazyEl(<ChangePasswordPage />) },
-    ] },
-  ] },
-  { path: "*", element: <div className="p-10 text-center">Page not found</div> },
+  {
+    element: <PublicLayout />,
+    children: [
+      { path: "/", element: lazyEl(<HomePage />) },
+
+      {
+        path: "/admin/login",
+        element: lazyEl(<LoginPage portal="admin" />),
+      },
+
+      {
+        path: "/staff/login",
+        element: lazyEl(<LoginPage portal="staff" />),
+      },
+    ],
+  },
+
+  {
+    path: "/app",
+    element: <ProtectedRoute />,
+    children: [
+      {
+        element: <DashboardLayout />,
+        children: [
+          { index: true, element: lazyEl(<DashboardPage />) },
+
+          {
+            path: "users",
+            element: lazyEl(
+              <RequirePermission permission="users:manage">
+                <UsersPage />
+              </RequirePermission>
+            ),
+          },
+
+          {
+            path: "change-password",
+            element: lazyEl(<ChangePasswordPage />),
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    path: "*",
+    element: <div className="p-10 text-center">Page not found</div>,
+  },
 ];
+
 export const router = createBrowserRouter(routes);
